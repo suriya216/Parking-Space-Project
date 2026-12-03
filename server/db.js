@@ -221,6 +221,15 @@ await execScript(`
   -- The image bytes live in the database, not on local disk: a redeploy on
   -- an ephemeral filesystem used to delete the file while this row (and the
   -- listing pointing at it) survived, which showed as a broken image.
+  -- A removed listing is archived, not deleted: bookings.spot_id cascades, so
+  -- a real DELETE would silently erase every booking (paid ones included),
+  -- their passes, and the owner earnings history. The (name, address) rule
+  -- becomes partial so an archived listing does not block re-listing.
+  ALTER TABLE spots ADD COLUMN IF NOT EXISTS archived_at TEXT;
+  ALTER TABLE spots DROP CONSTRAINT IF EXISTS spots_name_address_key;
+  CREATE UNIQUE INDEX IF NOT EXISTS spots_name_address_live_idx
+    ON spots (name, address) WHERE archived_at IS NULL;
+
   ALTER TABLE spot_photos ADD COLUMN IF NOT EXISTS data BYTEA;
   ALTER TABLE spot_photos ADD COLUMN IF NOT EXISTS mime TEXT NOT NULL DEFAULT 'image/jpeg';
 `);
@@ -311,7 +320,7 @@ export const seed = async () => {
         `INSERT INTO spots (name, address, type, vehicle, price, rating, reviews,
                             verified, lat, lng, photo, owner, available, since, accepted_payment_methods, is_demo)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, true)
-         ON CONFLICT (name, address) DO NOTHING`,
+         ON CONFLICT (name, address) WHERE archived_at IS NULL DO NOTHING`,
         [s.name, s.address, s.type, s.vehicle, s.price, s.rating, s.reviews, s.verified,
           s.lat, s.lng, s.photo, s.owner, s.available, s.since, s.acceptedPaymentMethods],
       )
@@ -392,7 +401,7 @@ export const distanceMeters = (a, b) => {
   return Math.round(2 * R_EARTH_M * Math.asin(Math.sqrt(h)));
 };
 
-const rowToSpot = (r) => ({ ...r, verified: Boolean(r.verified) });
+const rowToSpot = (r) => ({ ...r, verified: Boolean(r.verified), archived: Boolean(r.archived_at) });
 
 // The test suites register throwaway accounts and then book the seeded
 // listings, so they run with this on. It is off by default, which is what
@@ -406,6 +415,9 @@ const DEMO_SPOTS_FOR_ALL = process.env.DEMO_SPOTS_FOR_ALL === "true";
  * listings, never the seeded demo ones.
  */
 export const canSeeSpot = (viewer, spot) => {
+  // A removed listing takes no new bookings, favourites or payments. It is
+  // still readable through findSpot so existing bookings keep their details.
+  if (spot.archived) return false;
   if (!viewer || viewer.is_demo || viewer.role === "admin" || DEMO_SPOTS_FOR_ALL) return true;
   return !spot.is_demo;
 };
@@ -414,7 +426,7 @@ export const listSpots = async ({ lat, lng, radius, viewer } = {}) => {
   const hideDemo =
     Boolean(viewer) && !viewer.is_demo && viewer.role !== "admin" && !DEMO_SPOTS_FOR_ALL;
   const rows = (
-    await all(`SELECT * FROM spots ${hideDemo ? "WHERE NOT is_demo " : ""}ORDER BY id`)
+    await all(`SELECT * FROM spots WHERE archived_at IS NULL ${hideDemo ? "AND NOT is_demo " : ""}ORDER BY id`)
   ).map(rowToSpot);
 
   // No origin given: return every spot with no distance attached, so the
@@ -429,7 +441,7 @@ export const listSpots = async ({ lat, lng, radius, viewer } = {}) => {
 };
 
 export const countSpots = async () =>
-  (await one("SELECT COUNT(*)::int AS n FROM spots")).n;
+  (await one("SELECT COUNT(*)::int AS n FROM spots WHERE archived_at IS NULL")).n;
 
 export const findSpot = async (id) => {
   const row = await one("SELECT * FROM spots WHERE id = $1", [id]);
@@ -454,8 +466,17 @@ export const setSpotVerified = async (id, verified) => {
   return findSpot(id);
 };
 
+/** Bookings on a spot that are still live (not completed or cancelled). */
+export const countActiveBookingsForSpot = async (spotId) =>
+  (await one("SELECT COUNT(*)::int AS n FROM bookings WHERE spot_id = $1 AND status = 'active'", [spotId])).n;
+
+/** Cancel every live booking on a spot; returns how many were cancelled. */
+export const cancelActiveBookingsForSpot = async (spotId) =>
+  (await query("UPDATE bookings SET status = 'cancelled' WHERE spot_id = $1 AND status = 'active'", [spotId])).count;
+
+/** Archive, never DELETE: see the note on spots.archived_at. */
 export const deleteSpot = async (id) =>
-  (await query("DELETE FROM spots WHERE id = $1", [id])).count;
+  (await query(`UPDATE spots SET archived_at = ${NOW_TEXT} WHERE id = $1 AND archived_at IS NULL`, [id])).count;
 
 // ─── BOOKINGS ───────────────────────────────────────────
 // Every booking row is returned with its spot nested, so the client never

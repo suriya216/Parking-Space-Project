@@ -116,3 +116,26 @@ export const formatDistance = (
   }
   return metres < 1000 ? `${metres} m` : `${(metres / 1000).toFixed(1)} km`;
 };
+
+// Bookings cancelled because the spot was removed, that the driver has
+// already been told about. Without this the notice would return on every
+// launch, since the cancelled booking stays in their history for good.
+const removedSeenKey = (userId: number | string) => `parkspace.removedSeen.${userId}`;
+
+export const loadSeenRemoved = (userId: number | string): number[] => {
+  try {
+    const raw = localStorage.getItem(removedSeenKey(userId));
+    const list: unknown = raw ? JSON.parse(raw) : [];
+    return Array.isArray(list) ? list.filter((n): n is number => typeof n === "number") : [];
+  } catch {
+    return [];
+  }
+};
+
+export const saveSeenRemoved = (userId: number | string, ids: number[]): void => {
+  try {
+    localStorage.setItem(removedSeenKey(userId), JSON.stringify(ids));
+  } catch {
+    /* not persisted; still dismissed for this session */
+  }
+};

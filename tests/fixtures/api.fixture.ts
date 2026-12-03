@@ -252,7 +252,10 @@ export class ApiClient {
   }
 
   deleteSpot(token: string, id: number) {
-    return this.call<{ ok: boolean }>(`/spots/${id}`, { method: "DELETE", token });
+    return this.call<{ ok: boolean; cancelledBookings?: number }>(`/spots/${id}`, {
+      method: "DELETE",
+      token,
+    });
   }
 
   /* ─── bookings ────────────────────────────────────────── */

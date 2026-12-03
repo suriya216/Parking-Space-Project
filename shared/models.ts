@@ -77,6 +77,8 @@ export interface Spot {
   distance: number | null;
   /** JSON array of accepted payment methods: ["card", "upi", "cash"] */
   accepted_payment_methods?: string;
+  /** True once the listing was removed; it stays readable on old bookings. */
+  archived?: boolean;
 }
 
 export interface Booking {
