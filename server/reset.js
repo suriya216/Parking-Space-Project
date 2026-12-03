@@ -71,7 +71,7 @@ console.log("after :", after);
 
 const problems = [];
 if (after.users !== 3) problems.push(`expected 3 users, got ${after.users}`);
-if (after.spots !== 6) problems.push(`expected 6 spots, got ${after.spots}`);
+if (after.spots !== 10) problems.push(`expected 10 spots, got ${after.spots}`);
 if (after.bookings !== 3) problems.push(`expected 3 bookings, got ${after.bookings}`);
 
 if (problems.length) {
@@ -79,7 +79,7 @@ if (problems.length) {
   for (const p of problems) console.error(`  - ${p}`);
   process.exitCode = 1;
 } else {
-  console.log("\ndemo data restored: 3 users, 6 spots, 3 bookings.");
+  console.log("\ndemo data restored: 3 users, 10 spots, 3 bookings.");
 }
 
 await close();

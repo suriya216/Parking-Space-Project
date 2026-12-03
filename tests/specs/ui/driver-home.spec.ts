@@ -171,3 +171,25 @@ test.describe("booking QR", () => {
     ).toHaveCount(0);
   });
 });
+
+test.describe("listing photos", () => {
+  test("every photo on the home list actually loads", async ({ asDriver, page }) => {
+    await asDriver.waitForLoaded();
+    const images = page.getByTestId(TID.spotCard).locator("img");
+    await expect(images.first()).toBeVisible();
+
+    /* A broken <img> is still "visible"; only naturalWidth tells the
+       truth. The onError fallback swaps in a bundled picture, so after it
+       has had a moment no image on screen may be broken. */
+    await expect
+      .poll(async () =>
+        images.evaluateAll((els) =>
+          els.filter((el) => {
+            const img = el as HTMLImageElement;
+            return !img.complete || img.naturalWidth === 0;
+          }).length,
+        ),
+      )
+      .toBe(0);
+  });
+});

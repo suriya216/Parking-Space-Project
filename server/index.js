@@ -1,5 +1,5 @@
 import express from "express";
-import { mkdirSync, writeFileSync, unlinkSync, existsSync } from "node:fs";
+import { mkdirSync, unlinkSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
@@ -201,9 +201,9 @@ const requireAdmin = requireRole("admin");
 
 // Wraps a handler so a thrown error becomes a 500 JSON body instead of
 // Express's default HTML error page.
-const handler = (fn) => async (req, res) => {
+const handler = (fn) => async (req, res, next) => {
   try {
-    await fn(req, res);
+    await fn(req, res, next);
   } catch (e) {
     console.error("[api]", e);
     if (!res.headersSent) res.status(500).json({ error: e.message });
@@ -1018,6 +1018,16 @@ mkdirSync(UPLOAD_DIR, { recursive: true });
 
 // Served read-only. The filenames are random, so one owner cannot guess
 // another's, but this is not a substitute for real per-file authorisation.
+// The database is the source of truth; the disk is only a fallback for
+// photos uploaded before bytes were stored in the DB.
+app.get("/uploads/:name", handler(async (req, res, next) => {
+  const row = await db.getSpotPhotoData(`/uploads/${req.params.name}`);
+  if (!row) return next();
+  res.set("Content-Type", row.mime);
+  res.set("Cache-Control", "public, max-age=31536000, immutable");
+  res.set("X-Content-Type-Options", "nosniff");
+  res.send(Buffer.from(row.data));
+}));
 app.use("/uploads", express.static(UPLOAD_DIR, { maxAge: "1h", index: false }));
 
 // Magic-byte signatures: the declared MIME type comes from the client and
@@ -1064,11 +1074,10 @@ app.post("/api/spot-photos", requireRole("owner", "admin"), handler(async (req, 
   }
 
   const name = `spot-${req.user.id}-${randomUUID()}.${kind.ext}`;
-  writeFileSync(join(UPLOAD_DIR, name), bytes);
   const path = `/uploads/${name}`;
 
   res.status(201).json({
-    photo: (await db.addSpotPhoto(req.user.id, path, String(label ?? "").slice(0, 60))),
+    photo: (await db.addSpotPhoto(req.user.id, path, String(label ?? "").slice(0, 60), bytes, kind.mime)),
     bytes: bytes.length,
     type: kind.mime,
   });

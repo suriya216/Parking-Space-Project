@@ -20,7 +20,10 @@ export default defineConfig({
     // Lets the app call /api/* on its own origin, so there's no CORS
     // setup and no API base URL to configure in the client.
     proxy: {
-      '/api': { target: 'http://localhost:3001', changeOrigin: true },
+      '/api': { target: `http://localhost:${process.env.API_PORT ?? 3001}`, changeOrigin: true },
+      // Owner-uploaded photos are served by the API; without this Vite
+      // answers /uploads/* with index.html and the image shows as broken.
+      '/uploads': { target: `http://localhost:${process.env.API_PORT ?? 3001}`, changeOrigin: true },
     },
   },
 })

@@ -39,7 +39,12 @@ export const userIcon: L.DivIcon = L.divIcon({
  */
 export const pinIcon: L.DivIcon = L.divIcon({
   className: "ps-user-marker",
-  html: '<div class="ps-pin-marker">📍</div>',
+  // Inline SVG, not the 📍 emoji: emoji rendering depends on the device's
+  // fonts and shows as an empty box where there is no emoji font.
+  html:
+    '<div class="ps-pin-marker"><svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true">' +
+    '<path d="M12 1.5C7.3 1.5 3.5 5.2 3.5 9.8c0 6.1 8.5 12.7 8.5 12.7s8.5-6.6 8.5-12.7C20.5 5.2 16.7 1.5 12 1.5z" fill="#e5484d" stroke="#fff" stroke-width="1.5"/>' +
+    '<circle cx="12" cy="9.8" r="3.2" fill="#fff"/></svg></div>',
   iconSize: [26, 26],
   iconAnchor: [13, 24],
 });

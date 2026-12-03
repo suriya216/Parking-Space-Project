@@ -217,6 +217,12 @@ await execScript(`
   -- already exists gains the flag.
   ALTER TABLE users ADD COLUMN IF NOT EXISTS is_demo BOOLEAN NOT NULL DEFAULT false;
   ALTER TABLE spots ADD COLUMN IF NOT EXISTS is_demo BOOLEAN NOT NULL DEFAULT false;
+
+  -- The image bytes live in the database, not on local disk: a redeploy on
+  -- an ephemeral filesystem used to delete the file while this row (and the
+  -- listing pointing at it) survived, which showed as a broken image.
+  ALTER TABLE spot_photos ADD COLUMN IF NOT EXISTS data BYTEA;
+  ALTER TABLE spot_photos ADD COLUMN IF NOT EXISTS mime TEXT NOT NULL DEFAULT 'image/jpeg';
 `);
 
 // ─── PASSWORD HASHING (scrypt, from node:crypto) ────────
@@ -259,6 +265,12 @@ const SEED_SPOTS = [
   { name: "Selva Complex parking", address: "22 Anna Salai, Teynampet", type: "Covered", vehicle: "All", price: 55, rating: 4.8, reviews: 412, verified: 1, lat: 13.0392, lng: 80.2489, photo: "/spots/basement-lot.svg", owner: "Selvaraj M.", available: "24/7", since: 2024, acceptedPaymentMethods: '["online"]' },
   { name: "Priya's compound", address: "5 Cenotaph Rd, Alwarpet", type: "Open", vehicle: "Bike/Sedan", price: 20, rating: 4.3, reviews: 34, verified: 0, lat: 13.0339, lng: 80.2532, photo: "/spots/gated-compound.svg", owner: "Priya R.", available: "Mon–Fri, 7 AM – 7 PM", since: 2026, acceptedPaymentMethods: '["cash"]' },
   { name: "Rajan Towers", address: "18 TTK Rd, Mylapore", type: "Covered", vehicle: "SUV", price: 60, rating: 4.7, reviews: 178, verified: 1, lat: 13.0338, lng: 80.2619, photo: "/spots/basement-lot.svg", owner: "Rajan V.", available: "Daily, 6 AM – 11 PM", since: 2025, acceptedPaymentMethods: '["online"]' },
+  // Real photographs (CC0, Wikimedia Commons), bundled in public/spots/ so
+  // they ship with the app and can never go missing like an upload could.
+  { name: "Adyar Tech Park basement", address: "Sardar Patel Rd, Adyar", type: "Covered", vehicle: "Sedan/SUV", price: 50, rating: 4.7, reviews: 96, verified: 1, lat: 13.0067, lng: 80.2575, photo: "/spots/real-basement-carpark.jpg", owner: "Lakshmi S.", available: "Daily, 6 AM – 11 PM", since: 2025, acceptedPaymentMethods: '["online","cash"]' },
+  { name: "Besant Nagar home driveway", address: "4 Elliots Beach Rd, Besant Nagar", type: "Open", vehicle: "Sedan", price: 30, rating: 4.5, reviews: 41, verified: 0, lat: 13.0002, lng: 80.2668, photo: "/spots/real-driveway.jpg", owner: "Lakshmi S.", available: "Daily, 8 AM – 8 PM", since: 2026, acceptedPaymentMethods: '["online","cash"]' },
+  { name: "Velachery apartment lot", address: "100 Feet Rd, Velachery", type: "Open", vehicle: "All", price: 35, rating: 4.4, reviews: 58, verified: 1, lat: 12.9815, lng: 80.2180, photo: "/spots/real-apartment-lot.jpg", owner: "Lakshmi S.", available: "24/7", since: 2025, acceptedPaymentMethods: '["online"]' },
+  { name: "Anna Nagar tower parking", address: "2nd Ave, Anna Nagar", type: "Covered", vehicle: "SUV", price: 65, rating: 4.8, reviews: 133, verified: 1, lat: 13.0850, lng: 80.2101, photo: "/spots/real-carpark-entrance.jpg", owner: "Lakshmi S.", available: "Daily, 6 AM – 10 PM", since: 2024, acceptedPaymentMethods: '["online","cash"]' },
   { name: "Green Park residence", address: "3 Bharathi St, Kodambakkam", type: "Open", vehicle: "Sedan/Bike", price: 15, rating: 4.1, reviews: 22, verified: 0, lat: 13.0510, lng: 80.2260, photo: "/spots/open-driveway.svg", owner: "Meera G.", available: "Weekdays only", since: 2026, acceptedPaymentMethods: '["online","cash"]' },
 ];
 
@@ -635,14 +647,22 @@ export const deleteVehicle = async (userId, id) =>
   (await query("DELETE FROM vehicles WHERE id = $1 AND user_id = $2", [id, userId])).count;
 
 // ─── SPOT PHOTOS ────────────────────────────────────────
-export const listSpotPhotos = (userId) =>
-  all("SELECT * FROM spot_photos WHERE user_id = $1 ORDER BY id DESC", [userId]);
+// Explicit columns: never ship the image bytes in a JSON listing.
+const PHOTO_COLS = "id, user_id, path, label, created_at";
 
-export const addSpotPhoto = (userId, path, label = "") =>
+export const listSpotPhotos = (userId) =>
+  all(`SELECT ${PHOTO_COLS} FROM spot_photos WHERE user_id = $1 ORDER BY id DESC`, [userId]);
+
+export const addSpotPhoto = (userId, path, label = "", data = null, mime = "image/jpeg") =>
   one(
-    "INSERT INTO spot_photos (user_id, path, label) VALUES ($1, $2, $3) RETURNING *",
-    [userId, path, label],
+    `INSERT INTO spot_photos (user_id, path, label, data, mime) VALUES ($1, $2, $3, $4, $5)
+     RETURNING ${PHOTO_COLS}`,
+    [userId, path, label, data, mime],
   );
+
+/** Stored bytes for a /uploads/<name> path, or null (legacy disk-only file). */
+export const getSpotPhotoData = (path) =>
+  one("SELECT data, mime FROM spot_photos WHERE path = $1 AND data IS NOT NULL", [path]);
 
 export const findSpotPhoto = (userId, path) =>
   one("SELECT * FROM spot_photos WHERE user_id = $1 AND path = $2", [userId, path]);

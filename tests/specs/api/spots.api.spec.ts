@@ -3,12 +3,19 @@
  * e2e/features.test.mjs plus the spots half of e2e/api.test.mjs.
  */
 
+import { readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+
+import { BASE_URL } from "@support/env";
 import { spotDraft } from "@fixtures/data.fixture";
 import { USERS, expect, test } from "@fixtures/index";
 
 /** Smallest valid PNG: 1x1 with correct magic bytes. */
 const PNG_1PX =
   "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8AAAwAB/AL+bTsAAAAASUVORK5CYII=";
+
+const SPOTS_DIR = join(process.cwd(), "public", "spots");
+const UPLOAD_DIR_FOR_TESTS = join(process.cwd(), "server", "uploads");
 
 test.describe("GET /api/spots", () => {
   test("returns the seeded listings", async ({ api }) => {
@@ -222,6 +229,70 @@ test.describe("spot photos", () => {
     /* And it is really gone. */
     expect((await api.deleteSpotPhoto(owner.token, uploaded.data.photo.id)).status).toBe(
       404,
+    );
+  });
+
+  test("an uploaded photo is served from the database, byte for byte", async ({ api }) => {
+    /* The regression: bytes used to live only on the server's disk, so a
+       redeploy left the listing pointing at a file that no longer existed. */
+    const owner = await api.loginOrThrow(USERS.owner.email, USERS.owner.password);
+    const original = readFileSync(join(SPOTS_DIR, "real-driveway.jpg"));
+
+    const uploaded = await api.uploadSpotPhoto(
+      owner.token,
+      `data:image/jpeg;base64,${original.toString("base64")}`,
+      "real photo",
+    );
+    expect(uploaded.status).toBe(201);
+    /* The listing endpoint must never ship the image bytes as JSON. */
+    expect(uploaded.data.photo).not.toHaveProperty("data");
+
+    /* Remove the disk copy: if it still serves, it came from the DB. */
+    rmSync(join(UPLOAD_DIR_FOR_TESTS, uploaded.data.photo.path.replace("/uploads/", "")), {
+      force: true,
+    });
+
+    const served = await api.rawAbsolute(uploaded.data.photo.path);
+    expect(served.status()).toBe(200);
+    expect(served.headers()["content-type"]).toBe("image/jpeg");
+    expect(served.headers()["cache-control"]).toContain("immutable");
+    expect((await served.body()).equals(original)).toBe(true);
+
+    const listed = await api.spotPhotos(owner.token);
+    expect(JSON.stringify(listed.data)).not.toContain("\"data\"");
+
+    await api.deleteSpotPhoto(owner.token, uploaded.data.photo.id);
+    expect((await api.rawAbsolute(uploaded.data.photo.path)).status()).not.toBe(200);
+  });
+
+  test("an unknown /uploads path is a 404", async ({ api }) => {
+    const res = await api.rawAbsolute("/uploads/spot-0-does-not-exist.jpg");
+    expect(res.status()).toBe(404);
+  });
+
+  test("every listing's photo resolves to a real image", async ({ api }) => {
+    const { data } = await api.spots();
+    expect(data.spots.length).toBeGreaterThan(0);
+
+    for (const spot of data.spots) {
+      /* Bundled /spots/* come from the web origin; /uploads/* are proxied to the API. */
+      const res = await api.rawAbsolute(`${BASE_URL}${spot.photo}`);
+      expect(res.status(), `${spot.name} -> ${spot.photo}`).toBe(200);
+      expect(res.headers()["content-type"] ?? "", spot.photo).toMatch(/^image\//);
+      expect((await res.body()).length, spot.photo).toBeGreaterThan(500);
+    }
+  });
+
+  test("the seeded listings with real photographs are present", async ({ api }) => {
+    const { data } = await api.spots();
+    const real = data.spots.filter((s) => /^\/spots\/real-.*\.jpg$/.test(s.photo));
+    expect(real.map((s) => s.name)).toEqual(
+      expect.arrayContaining([
+        "Adyar Tech Park basement",
+        "Besant Nagar home driveway",
+        "Velachery apartment lot",
+        "Anna Nagar tower parking",
+      ]),
     );
   });
 

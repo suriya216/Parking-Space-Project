@@ -169,7 +169,7 @@ const SearchBox = ({ value, onChange, spots, units, onPickSpot, onPickPlace }) =
                 cursor: "pointer", textAlign: "left", fontFamily: fontB, minHeight: 44,
               }}
             >
-              <img src={s.photo} alt="" style={{ width: 38, height: 30, borderRadius: 6, objectFit: "cover", flexShrink: 0 }} />
+              <img src={s.photo} onError={onPhotoError} alt="" style={{ width: 38, height: 30, borderRadius: 6, objectFit: "cover", flexShrink: 0 }} />
               <span style={{ flex: 1, minWidth: 0 }}>
                 <span style={{ display: "block", fontSize: 13, fontWeight: 600, color: COLORS.navy, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{s.name}</span>
                 <span style={{ display: "block", fontSize: 11, color: COLORS.textSecondary, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
@@ -308,11 +308,21 @@ const LocationPanel = ({
   );
 };
 
+// Last line of defence: if a listing photo fails to load for any reason
+// (deleted file, network blip) swap in a bundled illustration instead of
+// the browser's broken-image icon. Clearing onerror prevents a loop.
+const FALLBACK_PHOTO = "/spots/open-driveway.svg";
+const onPhotoError = (e) => {
+  e.currentTarget.onerror = null;
+  e.currentTarget.src = FALLBACK_PHOTO;
+};
+
 // ─── SPOT CARD ──────────────────────────────────────────
 const SpotCard = ({ spot, onClick, units = "km", isFavourite, onToggleFavourite }) => (
   <div onClick={onClick} data-testid={TID.spotCard} {...record(RECORD_ATTR.spot, spot.id)} style={{ display: "flex", gap: 12, padding: 14, borderRadius: 12, border: `1px solid ${COLORS.g200}`, cursor: "pointer", transition: "all 0.15s", background: COLORS.white, marginBottom: 10 }}>
     <img
       src={spot.photo}
+      onError={onPhotoError}
       alt={`${spot.type} parking at ${spot.name}`}
       loading="lazy"
       style={{ width: 84, height: 68, borderRadius: 10, objectFit: "cover", flexShrink: 0, background: COLORS.g100 }}
@@ -376,7 +386,7 @@ const DetailScreen = ({ spot, onBack, onBook, units = "km", defaultHours = 2, is
   return (
     <div className="ps-screen-h" data-testid={TID.spotDetail} {...record(RECORD_ATTR.spot, spot.id)} style={{ display: "flex", flexDirection: "column", background: COLORS.white }}>
       <div style={{ position: "relative", height: 220, flexShrink: 0, background: COLORS.g200 }}>
-        <img src={spot.photo} alt={`${spot.type} parking at ${spot.name}`} style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
+        <img src={spot.photo} onError={onPhotoError} alt={`${spot.type} parking at ${spot.name}`} style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
         {/* Solid white pill rather than a translucent circle: a low-contrast
             glyph over an arbitrary photo was easy to miss entirely. */}
         <button
@@ -564,7 +574,7 @@ const ConfirmBookingSheet = ({ spot, hours, units, busy, error, onCancel, onConf
       {error && <div data-testid={TID.confirmError}><Notice>{error}</Notice></div>}
 
       <div style={{ display: "flex", gap: 12, marginBottom: 14 }}>
-        <img src={spot.photo} alt={`${spot.type} parking at ${spot.name}`} style={{ width: 84, height: 66, borderRadius: 10, objectFit: "cover", flexShrink: 0, background: COLORS.g100 }} />
+        <img src={spot.photo} onError={onPhotoError} alt={`${spot.type} parking at ${spot.name}`} style={{ width: 84, height: 66, borderRadius: 10, objectFit: "cover", flexShrink: 0, background: COLORS.g100 }} />
         <div style={{ minWidth: 0 }}>
           <div style={{ fontSize: 15, fontWeight: 600, color: COLORS.navy }}>{spot.name}</div>
           <div style={{ fontSize: 12, color: COLORS.textSecondary }}>{spot.address}</div>
@@ -1555,7 +1565,7 @@ const SpotPhotoPicker = ({ token, value, onChange }) => {
             {mine.map(p => (
               <div key={p.id} style={{ position: "relative" }}>
                 <button onClick={() => onChange(p.path)} title={p.label || "Your photo"} style={{ ...tile(value === p.path), width: "100%" }}>
-                  <img src={p.path} alt={p.label || "Uploaded parking photo"} style={{ width: "100%", height: 52, objectFit: "cover", display: "block" }} />
+                  <img src={p.path} onError={onPhotoError} alt={p.label || "Uploaded parking photo"} style={{ width: "100%", height: 52, objectFit: "cover", display: "block" }} />
                 </button>
                 <button
                   onClick={() => removeMine(p)}
@@ -1885,7 +1895,7 @@ const OwnerDashboard = ({ user, token, onLogout }) => {
             )}
             {myListings.map(s => (
               <div key={s.id} data-testid={TID.ownerListingRow} {...record(RECORD_ATTR.spot, s.id)} style={{ display: "flex", gap: 12, padding: 16, borderRadius: 14, border: `1px solid ${COLORS.g200}`, background: COLORS.white, marginBottom: 12 }}>
-                <img src={s.photo} alt={`${s.type} parking at ${s.name}`} loading="lazy" style={{ width: 80, height: 64, borderRadius: 10, objectFit: "cover", flexShrink: 0, background: COLORS.g100 }} />
+                <img src={s.photo} onError={onPhotoError} alt={`${s.type} parking at ${s.name}`} loading="lazy" style={{ width: 80, height: 64, borderRadius: 10, objectFit: "cover", flexShrink: 0, background: COLORS.g100 }} />
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 4 }}>
                     <span style={{ fontSize: 15, fontWeight: 600, color: COLORS.navy }}>{s.name}</span>
@@ -2452,7 +2462,7 @@ const DriverHome = ({ user, token, onLogout, onSession }) => {
           )}
           {bookings.map(b => (
             <div key={b.id} data-testid={TID.bookingCard} {...record(RECORD_ATTR.booking, b.id)} style={{ display: "flex", gap: 12, padding: 16, borderRadius: 14, border: `1px solid ${COLORS.g200}`, marginBottom: 12, background: COLORS.white }}>
-              <img src={b.spot.photo} alt={b.spot.name} loading="lazy" style={{ width: 68, height: 56, borderRadius: 10, objectFit: "cover", flexShrink: 0, background: COLORS.g100 }} />
+              <img src={b.spot.photo} onError={onPhotoError} alt={b.spot.name} loading="lazy" style={{ width: 68, height: 56, borderRadius: 10, objectFit: "cover", flexShrink: 0, background: COLORS.g100 }} />
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "start", gap: 8 }}>
                   <div style={{ fontSize: 15, fontWeight: 600, color: COLORS.navy }}>{b.spot.name}</div>
@@ -2894,7 +2904,7 @@ const AdminDashboard = ({ user, token, onLogout }) => {
             )}
             {filteredSpots.map(s => (
               <div key={s.id} data-testid={TID.adminSpotRow} {...record(RECORD_ATTR.spot, s.id)} style={{ display: "flex", gap: 12, padding: 14, borderRadius: 12, border: `1px solid ${COLORS.g200}`, marginBottom: 10, background: COLORS.white }}>
-                <img src={s.photo} alt={`${s.type} parking at ${s.name}`} loading="lazy" style={{ width: 62, height: 50, borderRadius: 9, objectFit: "cover", flexShrink: 0, background: COLORS.g100 }} />
+                <img src={s.photo} onError={onPhotoError} alt={`${s.type} parking at ${s.name}`} loading="lazy" style={{ width: 62, height: 50, borderRadius: 9, objectFit: "cover", flexShrink: 0, background: COLORS.g100 }} />
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                     <span style={{ fontSize: 14, fontWeight: 600, color: COLORS.navy }}>{s.name}</span>
