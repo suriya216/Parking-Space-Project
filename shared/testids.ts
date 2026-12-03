@@ -123,6 +123,8 @@ export const TID = {
   bookingsOffline: "bookings-offline",
   bookingCashReceived: "booking-cash-received",
   bookingsPaidNotice: "bookings-paid-notice",
+  spotRemovedBanner: "spot-removed-banner",
+  spotRemovedDismiss: "spot-removed-dismiss",
   tabBookingsBadge: "tab-bookings-badge",
   ownerStatsError: "owner-stats-error",
   spotsRetry: "spots-retry",

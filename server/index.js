@@ -682,8 +682,14 @@ app.delete("/api/spots/:id", requireRole("owner", "admin"), handler(async (req, 
   if (req.user.role !== "admin" && spot.created_by !== req.user.id) {
     return res.status(403).json({ error: "You can only delete your own listings." });
   }
+  if (spot.archived) return res.status(404).json({ error: "Spot not found." });
+
+  // Live bookings on a removed listing are cancelled with it, so no driver
+  // is left holding a pass for a spot that no longer exists. The rows are
+  // kept (the spot is archived) and the driver app tells them why.
+  const cancelled = await db.cancelActiveBookingsForSpot(id);
   (await db.deleteSpot(id));
-  res.json({ ok: true, deleted: id });
+  res.json({ ok: true, deleted: id, cancelledBookings: cancelled });
 }));
 
 // ─── BOOKING PAYMENT ────────────────────────────────────

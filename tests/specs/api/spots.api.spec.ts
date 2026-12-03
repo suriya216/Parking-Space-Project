@@ -274,7 +274,9 @@ test.describe("spot photos", () => {
     const { data } = await api.spots();
     expect(data.spots.length).toBeGreaterThan(0);
 
-    for (const spot of data.spots) {
+    /* Uploads are covered by their own test; other specs create and delete
+       them concurrently, so checking them here would be a race. */
+    for (const spot of data.spots.filter((x) => x.photo.startsWith("/spots/"))) {
       /* Bundled /spots/* come from the web origin; /uploads/* are proxied to the API. */
       const res = await api.rawAbsolute(`${BASE_URL}${spot.photo}`);
       expect(res.status(), `${spot.name} -> ${spot.photo}`).toBe(200);
@@ -315,5 +317,74 @@ test.describe("spot photos", () => {
       "this is definitely not an image",
     ).toString("base64")}`;
     expect((await api.uploadSpotPhoto(owner.token, disguised)).status).toBe(415);
+  });
+});
+
+test.describe("removing a listing that has bookings", () => {
+  /* The regression: bookings.spot_id cascades, so deleting a spot used to
+     erase every booking on it, paid ones included, with no warning. */
+
+  const setup = async (api: Parameters<Parameters<typeof test>[2]>[0]["api"]) => {
+    const owner = await api.loginOrThrow(USERS.owner.email, USERS.owner.password);
+    const driver = await api.loginOrThrow(USERS.driver.email, USERS.driver.password);
+    const spot = await api.createSpot(owner.token, { ...spotDraft(), lat: 13.05, lng: 80.24 });
+    expect(spot.status).toBe(201);
+    const booking = await api.createBooking(driver.token, { spotId: spot.data.spot.id, hours: 2 });
+    expect(booking.status).toBe(201);
+    return { owner, driver, spot: spot.data.spot, booking: booking.data.booking };
+  };
+
+  test("an owner removing a spot cancels its active bookings but keeps them as history", async ({ api }) => {
+    const { owner, driver, spot, booking } = await setup(api);
+
+    const res = await api.deleteSpot(owner.token, spot.id);
+    expect(res.status).toBe(200);
+    expect(res.data.cancelledBookings).toBe(1);
+
+    expect((await api.spots()).data.spots.some((s) => s.id === spot.id)).toBe(false);
+    const kept = (await api.bookings(driver.token)).data.bookings.find((b) => b.id === booking.id);
+    expect(kept?.status).toBe("cancelled");
+    expect(kept?.spot?.archived).toBe(true);
+  });
+
+  test("once the booking is cancelled the spot is archived but the history survives", async ({ api }) => {
+    const { owner, driver, spot, booking } = await setup(api);
+    await api.cancelBooking(driver.token, booking.id);
+
+    expect((await api.deleteSpot(owner.token, spot.id)).status).toBe(200);
+
+    /* Gone from search... */
+    expect((await api.spots()).data.spots.some((s) => s.id === spot.id)).toBe(false);
+    /* ...but the driver's booking record, and its spot details, remain. */
+    const kept = (await api.bookings(driver.token)).data.bookings.find((b) => b.id === booking.id);
+    expect(kept?.status).toBe("cancelled");
+    expect(kept?.spot?.name).toBe(spot.name);
+
+    /* An archived listing takes no new bookings, and cannot be removed twice. */
+    expect((await api.createBooking(driver.token, { spotId: spot.id, hours: 1 })).status).toBe(404);
+    expect((await api.deleteSpot(owner.token, spot.id)).status).toBe(404);
+  });
+
+  test("the same name and address can be listed again after removal", async ({ api }) => {
+    const owner = await api.loginOrThrow(USERS.owner.email, USERS.owner.password);
+    const draft = { ...spotDraft(), lat: 13.05, lng: 80.24 };
+    const first = await api.createSpot(owner.token, draft);
+    await api.deleteSpot(owner.token, first.data.spot.id);
+
+    const again = await api.createSpot(owner.token, draft);
+    expect(again.status).toBe(201);
+    await api.deleteSpot(owner.token, again.data.spot.id);
+  });
+
+  test("an admin removing a spot cancels its active bookings too", async ({ api }) => {
+    const { driver, spot, booking } = await setup(api);
+    const admin = await api.loginOrThrow(USERS.admin.email, USERS.admin.password);
+
+    const res = await api.deleteSpot(admin.token, spot.id);
+    expect(res.status).toBe(200);
+    expect(res.data.cancelledBookings).toBe(1);
+
+    const kept = (await api.bookings(driver.token)).data.bookings.find((b) => b.id === booking.id);
+    expect(kept?.status).toBe("cancelled");
   });
 });
