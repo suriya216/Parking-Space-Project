@@ -1746,7 +1746,7 @@ const OwnerDashboard = ({ user, token, onLogout }) => {
   const removeListing = (spot) => {
     confirm({
       title: `Delete "${spot.name}"?`,
-      message: "This cannot be undone.",
+      message: "This cannot be undone. Any active bookings on it will be cancelled and the drivers told.",
       confirmLabel: "Delete listing",
       action: async () => {
         await api.deleteSpot(token, spot.id);
@@ -2038,6 +2038,30 @@ const DriverHome = ({ user, token, onLogout, onSession }) => {
   const [paidNotices, setPaidNotices] = useState([]);
   const userId = user.id;
 
+  // Bookings the system cancelled because the owner or an admin removed the
+  // spot, not yet acknowledged by the driver.
+  const [removedNotices, setRemovedNotices] = useState([]);
+  // Set once the spot list's reload exists (it is declared further down), so
+  // a removal can also drop the spot from the list and map being browsed.
+  const reloadSpotsRef = useRef(null);
+
+  const trackRemovedSpots = useCallback((list) => {
+    const seen = new Set(prefsLib.loadSeenRemoved(userId));
+    const fresh = list.filter(b => b.status === "cancelled" && b.spot?.archived && !seen.has(b.id));
+    if (fresh.length) {
+      setRemovedNotices(prev => [
+        ...prev,
+        ...fresh.filter(b => !prev.some(n => n.id === b.id)).map(b => ({ id: b.id, ref: b.ref, name: b.spot.name })),
+      ]);
+      reloadSpotsRef.current?.();
+    }
+  }, [userId]);
+
+  const dismissRemoved = () => {
+    prefsLib.saveSeenRemoved(userId, [...new Set([...prefsLib.loadSeenRemoved(userId), ...removedNotices.map(n => n.id)])]);
+    setRemovedNotices([]);
+  };
+
   // Compares a fresh list against the cash bookings that were unpaid last
   // time, and raises a notice for any that have since been confirmed.
   const trackCashPayments = useCallback((list) => {
@@ -2059,10 +2083,10 @@ const DriverHome = ({ user, token, onLogout, onSession }) => {
         setBookingsErr("");
         setBookingsOffline(Boolean(d.fromCache));
         // A saved copy says nothing new about payments.
-        if (!d.fromCache) trackCashPayments(d.bookings);
+        if (!d.fromCache) { trackCashPayments(d.bookings); trackRemovedSpots(d.bookings); }
       })
       .catch(e => setBookingsErr(e.message));
-  }, [token, trackCashPayments]);
+  }, [token, trackCashPayments, trackRemovedSpots]);
 
   useEffect(() => { loadFavourites(); loadBookings(); }, [loadFavourites, loadBookings]);
 
@@ -2078,7 +2102,9 @@ const DriverHome = ({ user, token, onLogout, onSession }) => {
 
   // While a cash payment is outstanding, look again now and then so the
   // driver hears about it without having to pull to refresh.
-  const hasCashWaiting = bookings.some(b => b.payment_status === "pending" && b.status === "active");
+  // The same poll catches a live booking being cancelled because its spot
+  // was removed.
+  const hasCashWaiting = bookings.some(b => b.status === "active");
   useEffect(() => {
     if (!hasCashWaiting) return;
     const t = setInterval(() => {
@@ -2179,6 +2205,7 @@ const DriverHome = ({ user, token, onLogout, onSession }) => {
   // Bumped by the "Try again" button to re-run the fetch below.
   const [spotsReloadKey, setSpotsReloadKey] = useState(0);
   const reloadSpots = () => setSpotsReloadKey(k => k + 1);
+  useEffect(() => { reloadSpotsRef.current = reloadSpots; });
 
   // Refetch whenever the origin or the radius changes, so distances are
   // always computed server-side against the current position.
@@ -2283,6 +2310,28 @@ const DriverHome = ({ user, token, onLogout, onSession }) => {
 
   return (
     <div className="ps-screen-h" data-testid={TID.driverHome} style={{ display: "flex", flexDirection: "column", background: COLORS.white, fontFamily: fontB }}>
+      {removedNotices.length > 0 && (
+        <div role="alert" data-testid={TID.spotRemovedBanner} style={{
+          position: "fixed", top: 0, left: 0, right: 0, zIndex: Z.modal,
+          background: COLORS.navy, color: COLORS.white, padding: "12px 14px", fontSize: 13,
+          display: "flex", alignItems: "flex-start", gap: 10, boxShadow: "0 2px 10px rgba(0,0,0,0.25)",
+        }}>
+          <div style={{ flex: 1 }}>
+            <strong>
+              {removedNotices.length === 1
+                ? `"${removedNotices[0].name}" was removed by its owner.`
+                : `${removedNotices.length} spots you booked were removed.`}
+            </strong>
+            <div style={{ opacity: 0.85, marginTop: 2 }}>
+              Your booking {removedNotices.map(n => `#${n.ref}`).join(", ")} has been cancelled. Please book another spot.
+            </div>
+          </div>
+          <button onClick={dismissRemoved} aria-label="Dismiss" data-testid={TID.spotRemovedDismiss}
+            style={{ background: "rgba(255,255,255,0.15)", border: "none", color: "white", borderRadius: 8, padding: "6px 10px", cursor: "pointer" }}>
+            OK
+          </button>
+        </div>
+      )}
       {favNotice && (
         <div role="status" data-testid={TID.favouriteError} style={{
           position: "fixed", left: 16, right: 16, bottom: 88, zIndex: Z.modal,
@@ -2749,7 +2798,7 @@ const AdminDashboard = ({ user, token, onLogout }) => {
   const removeSpot = (spot) => {
     confirm({
       title: `Delete "${spot.name}"?`,
-      message: "This cannot be undone.",
+      message: "This cannot be undone. Any active bookings on it will be cancelled and the drivers told.",
       confirmLabel: "Delete listing",
       action: async () => {
         await api.deleteSpot(token, spot.id);

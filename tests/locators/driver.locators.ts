@@ -115,6 +115,8 @@ export const bookingsLocators = (page: Page) => ({
   paidVia: page.getByTestId(TID.bookingPaidVia),
   empty: page.getByTestId(TID.bookingsEmpty),
   paidNotice: page.getByTestId(TID.bookingsPaidNotice),
+  removedBanner: page.getByTestId(TID.spotRemovedBanner),
+  removedDismiss: page.getByTestId(TID.spotRemovedDismiss),
   tabBadge: page.getByTestId(TID.tabBookingsBadge),
 });
 
