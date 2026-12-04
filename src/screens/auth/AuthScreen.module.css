@@ -102,6 +102,41 @@
   margin-bottom: 8px;
 }
 
+.pwWrap {
+  position: relative;
+  margin-bottom: 16px;
+}
+
+.pwWrapTight {
+  margin-bottom: 8px;
+}
+
+.pwWrap .pwInput {
+  margin-bottom: 0;
+  padding-right: 44px;
+}
+
+/* Edge/IE draw their own reveal icon; ours replaces it. */
+.pwInput::-ms-reveal,
+.pwInput::-ms-clear {
+  display: none;
+}
+
+.pwToggle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 6px;
+  width: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: var(--ps-text-tertiary);
+}
+
 .roleRow {
   display: flex;
   gap: 10px;
