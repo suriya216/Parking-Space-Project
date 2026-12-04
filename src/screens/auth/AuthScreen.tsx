@@ -175,7 +175,7 @@ export const AuthScreen = ({ onLogin, notice, onDismissNotice, initialSuccess }:
           </>
         )}
 
-        <label className={s.label}>Email or phone</label>
+        <label className={s.label}>Email</label>
         <input
           value={email}
           onChange={(e) => {
