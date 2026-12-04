@@ -28,6 +28,8 @@ export const AuthScreen = ({ onLogin, notice, onDismissNotice, initialSuccess }:
   const [email, setEmail] = useState("");
   const [pass, setPass] = useState("");
   const [confirm, setConfirm] = useState("");
+  const [showPass, setShowPass] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
   const [name, setName] = useState("");
   const [err, setErr] = useState("");
   /* Set after a successful registration, cleared as soon as the user edits
@@ -48,6 +50,8 @@ export const AuthScreen = ({ onLogin, notice, onDismissNotice, initialSuccess }:
   const resetCredentials = (): void => {
     setPass("");
     setConfirm("");
+    setShowPass(false);
+    setShowConfirm(false);
     setChoices(null);
     setErr("");
   };
@@ -175,7 +179,7 @@ export const AuthScreen = ({ onLogin, notice, onDismissNotice, initialSuccess }:
           </>
         )}
 
-        <label className={s.label}>Email or phone</label>
+        <label className={s.label}>Email</label>
         <input
           value={email}
           onChange={(e) => {
@@ -195,28 +199,50 @@ export const AuthScreen = ({ onLogin, notice, onDismissNotice, initialSuccess }:
             new-password on the sign-up form, a browser offers the password
             SAVED for this site, so the field arrives holding a value the
             user never typed into it. */}
-        <input
-          value={pass}
-          onChange={(e) => setPass(e.target.value)}
-          type="password"
-          placeholder="Enter password"
-          data-testid={TID.authPassword}
-          autoComplete={mode === "register" ? "new-password" : "current-password"}
-          className={cx(s.input, mode === "login" && s.inputTight)}
-        />
+        <div className={cx(s.pwWrap, mode === "login" && s.pwWrapTight)}>
+          <input
+            value={pass}
+            onChange={(e) => setPass(e.target.value)}
+            type={showPass ? "text" : "password"}
+            placeholder="Enter password"
+            data-testid={TID.authPassword}
+            autoComplete={mode === "register" ? "new-password" : "current-password"}
+            className={cx(s.input, s.pwInput)}
+          />
+          <button
+            type="button"
+            onClick={() => setShowPass((v) => !v)}
+            aria-label={showPass ? "Hide password" : "Show password"}
+            aria-pressed={showPass}
+            className={s.pwToggle}
+          >
+            <Icon name={showPass ? "eyeOff" : "eye"} size={18} />
+          </button>
+        </div>
 
         {mode === "register" && (
           <>
             <label className={s.label}>Confirm password</label>
-            <input
-              value={confirm}
-              onChange={(e) => setConfirm(e.target.value)}
-              type="password"
-              placeholder="Re-enter password"
-              data-testid={TID.authPasswordConfirm}
-              autoComplete="new-password"
-              className={cx(s.input, s.inputTight)}
-            />
+            <div className={cx(s.pwWrap, s.pwWrapTight)}>
+              <input
+                value={confirm}
+                onChange={(e) => setConfirm(e.target.value)}
+                type={showConfirm ? "text" : "password"}
+                placeholder="Re-enter password"
+                data-testid={TID.authPasswordConfirm}
+                autoComplete="new-password"
+                className={cx(s.input, s.pwInput)}
+              />
+              <button
+                type="button"
+                onClick={() => setShowConfirm((v) => !v)}
+                aria-label={showConfirm ? "Hide confirm password" : "Show confirm password"}
+                aria-pressed={showConfirm}
+                className={s.pwToggle}
+              >
+                <Icon name={showConfirm ? "eyeOff" : "eye"} size={18} />
+              </button>
+            </div>
           </>
         )}
 
