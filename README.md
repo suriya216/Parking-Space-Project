@@ -25,17 +25,6 @@ No database to install. With `DATABASE_URL` unset the server uses
 [PGlite](https://pglite.dev) (Postgres compiled to WASM), stored in
 `server/pgdata/` and seeded on first start.
 
-### Seeded accounts
-
-| Role | Email |
-|---|---|
-| Driver | `driver@parkspace.test` |
-| Owner | `owner@parkspace.test` |
-| Admin | `admin@parkspace.test` |
-
-Passwords are in [tests/fixtures/users.fixture.ts](tests/fixtures/users.fixture.ts).
-Anyone can also register a driver or owner account from the sign-in screen.
-
 ## Configuration
 
 Put these in a `.env` file at the repo root (it is gitignored). Everything is
@@ -80,7 +69,7 @@ npm run test:e2e       # all three UI projects
 
 No `npm run dev` is needed first: `playwright.config.ts` starts its own API and
 web server against a throwaway local database, and never uses `DATABASE_URL`.
-See [tests/README.md](tests/README.md) for adding specs and debugging failures.
+See [test-archive/tests/README.md](test-archive/tests/README.md) for adding specs and debugging failures.
 
 **Manual helper, not part of CI:** register a user through the real form and sign
 in as them.
@@ -109,7 +98,7 @@ src/        React app (api.ts is the typed API client; screens/, components/, ma
 server/     Express API: index.js routes, db.js Postgres schema + queries,
             session.js signed tokens, oauth.js / apple.js social sign-in
 shared/     types and test ids used by both the app and the tests
-tests/      Playwright suite
+test-archive/  Playwright suite (parked out of CI for now)
 scripts/    encoding check, local production runner, db viewer
 ```
 

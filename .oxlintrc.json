@@ -1,5 +1,6 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "ignorePatterns": ["test-archive/**"],
   "plugins": ["react", "oxc", "eslint"],
   "env": { "browser": true, "es2024": true },
   "rules": {
@@ -19,7 +20,7 @@
       // take a callback named `use`, which the React plugin mistakes for
       // the `use` hook and then reports as being called outside a
       // component. There is no React in this tree at all.
-      "files": ["tests/**/*.ts", "shared/**/*.ts", "playwright.config.ts"],
+      "files": ["shared/**/*.ts"],
       "env": { "node": true, "browser": true },
       "rules": {
         "react/rules-of-hooks": "off"

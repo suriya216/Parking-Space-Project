@@ -26,6 +26,7 @@ import {
 import { useBackGuard } from "./hooks/useBackGuard";
 import { useGeolocation } from "./hooks/useGeolocation";
 import { useConfirm } from "./hooks/useConfirm";
+import { useIdleLogout } from "./hooks/useIdleLogout";
 // MapView owns the main Leaflet surface. The two small inline maps below
 // (the read-only one on spot detail, and the add-spot location picker)
 // still compose react-leaflet directly, and reuse the price marker.
@@ -3024,6 +3025,14 @@ export default function App() {
 
   const handleLogin = (s) => { api.saveSession(s); setSession(s); };
   const handleLogout = () => { api.clearSession(); setSession(null); };
+
+  // Signed out after ten idle minutes, with the reason on the sign-in screen.
+  const handleIdle = useCallback(() => {
+    api.clearSession();
+    setSession(null);
+    setAuthNotice("You were signed out after 10 minutes of inactivity. Please sign in again.");
+  }, []);
+  useIdleLogout(Boolean(session), handleIdle);
 
   // Any 401 from anywhere in the app means the session is gone. Sign out
   // and say why, instead of leaving the user on a screen whose data will

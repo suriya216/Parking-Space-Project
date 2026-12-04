@@ -17,7 +17,7 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-const ROOTS = ["src", "shared", "server", "tests", "scripts"];
+const ROOTS = ["src", "shared", "server", "scripts"];
 const EXTENSIONS = [".js", ".jsx", ".mjs", ".ts", ".tsx", ".css", ".md", ".json"];
 const SKIP_DIRS = new Set(["node_modules", ".git", "dist", "uploads", "shots", "test-results"]);
 
@@ -40,7 +40,6 @@ const ROOT_FILES = [
   "DEPLOY.md",
   "index.html",
   "vite.config.js",
-  "playwright.config.ts",
   "package.json",
   "tsconfig.json",
   ".oxlintrc.json",

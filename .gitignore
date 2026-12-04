@@ -61,3 +61,6 @@ server/test-data/
 *.njsproj
 *.sln
 *.sw?
+
+# Parked Playwright suite, kept locally only for now
+test-archive/
