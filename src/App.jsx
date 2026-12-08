@@ -2192,9 +2192,9 @@ const DriverHome = ({ user, token, onLogout, onSession }) => {
     }
   }, [userId]);
 
-  const dismissRemoved = () => {
-    prefsLib.saveSeenRemoved(userId, [...new Set([...prefsLib.loadSeenRemoved(userId), ...removedNotices.map(n => n.id)])]);
-    setRemovedNotices([]);
+  const dismissRemoved = (id) => {
+    prefsLib.saveSeenRemoved(userId, [...new Set([...prefsLib.loadSeenRemoved(userId), id])]);
+    setRemovedNotices(prev => prev.filter(n => n.id !== id));
   };
 
   // Compares a fresh list against the cash bookings that were unpaid last
@@ -2448,12 +2448,15 @@ const DriverHome = ({ user, token, onLogout, onSession }) => {
       {removedNotices.length > 0 && (
         <div role="alert" data-testid={TID.spotRemovedBanner} style={{
           position: "fixed", top: 0, left: 0, right: 0, zIndex: Z.modal,
-          background: COLORS.navy, color: COLORS.white, padding: "12px 14px", fontSize: 13,
-          display: "flex", alignItems: "flex-start", gap: 10, boxShadow: "0 2px 10px rgba(0,0,0,0.25)",
+          padding: 8, display: "flex", flexDirection: "column", gap: 8,
+          maxHeight: "70vh", overflowY: "auto",
         }}>
-          <div style={{ flex: 1 }}>
             {removedNotices.map(n => (
-              <div key={n.id} style={{ marginBottom: 6 }}>
+              <div key={n.id} style={{
+                background: COLORS.navy, color: COLORS.white, padding: "12px 14px", fontSize: 13, borderRadius: 10,
+                display: "flex", alignItems: "flex-start", gap: 10, boxShadow: "0 2px 10px rgba(0,0,0,0.25)",
+              }}>
+              <div style={{ flex: 1 }}>
                 <strong>
                   {n.cancelled
                     ? `"${n.name}" is no longer available. It was removed by ${n.owner}.`
@@ -2465,12 +2468,12 @@ const DriverHome = ({ user, token, onLogout, onSession }) => {
                     : `Booking #${n.ref} is unaffected, but this spot can no longer be booked in future.`}
                 </div>
               </div>
+              <button onClick={() => dismissRemoved(n.id)} aria-label="Dismiss" data-testid={TID.spotRemovedDismiss}
+                style={{ background: "rgba(255,255,255,0.15)", border: "none", color: "white", borderRadius: 8, padding: "6px 10px", cursor: "pointer" }}>
+                OK
+              </button>
+              </div>
             ))}
-          </div>
-          <button onClick={dismissRemoved} aria-label="Dismiss" data-testid={TID.spotRemovedDismiss}
-            style={{ background: "rgba(255,255,255,0.15)", border: "none", color: "white", borderRadius: 8, padding: "6px 10px", cursor: "pointer" }}>
-            OK
-          </button>
         </div>
       )}
       {favNotice && (
