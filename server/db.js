@@ -495,7 +495,13 @@ export const countActiveBookingsForSpot = async (spotId) =>
 
 /** Cancel every live booking on a spot; returns how many were cancelled. */
 export const cancelActiveBookingsForSpot = async (spotId) =>
-  (await query("UPDATE bookings SET status = 'cancelled' WHERE spot_id = $1 AND status = 'active'", [spotId])).count;
+  (await query(
+    `UPDATE bookings SET status = 'cancelled'
+     WHERE spot_id = $1 AND status = 'active'
+       AND arrived_at IS NULL
+       AND NOT (paid_via = 'Cash' AND payment_status = 'confirmed')`,
+    [spotId],
+  )).count;
 
 /** Archive, never DELETE: see the note on spots.archived_at. */
 export const deleteSpot = async (id) =>
