@@ -1830,6 +1830,21 @@ const OwnerDashboard = ({ user, token, onLogout }) => {
     });
   };
 
+  // Same pop-up flow as cash: the owner confirms in place instead of being
+  // sent to the pass page. Uses the same endpoint that page does, so the
+  // server still decides who may confirm.
+  const confirmCheckIn = (b) => {
+    confirm({
+      title: "Check in?",
+      message: `Confirm ${b.user.name}'s car has arrived and is parked in ${b.spot.name} for ${b.ref}.`,
+      confirmLabel: "Yes, check in",
+      action: async () => {
+        const d = await api.confirmArrival(b.pass_token, token);
+        setBookings(prev => prev.map(x => x.id === b.id ? { ...x, arrived_at: d.pass.arrivedAt ?? new Date().toISOString() } : x));
+      },
+    });
+  };
+
   const loadSpots = useCallback(() => {
     let cancelled = false;
     api.getSpots({}, token)
@@ -1948,10 +1963,8 @@ const OwnerDashboard = ({ user, token, onLogout }) => {
                   </div>
                   <div style={{ fontSize: 12, color: COLORS.textSecondary }}>{b.spot.name} · {b.date} · {b.hours}h</div>
                   {/* Arrival is the owner's own record of whether the car
-                      turned up. Scanning the driver's QR is the usual way
-                      in; this opens the same pass screen, which is where
-                      the confirm button lives, so there is only one path
-                      that can set it. */}
+                      turned up. Confirmed in a pop-up here, or by scanning
+                      the driver's QR; both hit the same endpoint. */}
                   {b.status === "active" && (
                     b.arrived_at ? (
                       <div style={{ fontSize: 12, color: COLORS.textBrand, fontWeight: 600, marginTop: 3, display: "flex", alignItems: "center", gap: 4 }}>
@@ -1959,7 +1972,7 @@ const OwnerDashboard = ({ user, token, onLogout }) => {
                       </div>
                     ) : b.pass_token && (
                       <div style={{ marginTop: 6 }}>
-                        <Btn size="sm" variant="outline" onClick={() => { window.location.search = `?pass=${b.pass_token}`; }}>
+                        <Btn size="sm" variant="outline" onClick={() => confirmCheckIn(b)}>
                           Check in
                         </Btn>
                       </div>
