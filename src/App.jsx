@@ -366,6 +366,11 @@ const SpotCard = ({ spot, onClick, units = "km", isFavourite, onToggleFavourite 
 const DetailScreen = ({ spot, onBack, onBook, units = "km", defaultHours = 2, isFavourite, onToggleFavourite, booking: bookingState }) => {
   const [hours, setHours] = useState(defaultHours);
   const [shared, setShared] = useState("");
+  const [photoOpen, setPhotoOpen] = useState(false);
+  const [photoIdx, setPhotoIdx] = useState(0);
+  // A spot has one `photo` today; `photos` is used when the server sends several.
+  const photos = spot.photos?.length ? spot.photos : [spot.photo];
+  const goPhoto = (d) => setPhotoIdx((i) => (i + d + photos.length) % photos.length);
   const total = Math.round(spot.price * hours * 1.1);
 
   useBackGuard(true, onBack);
@@ -386,8 +391,54 @@ const DetailScreen = ({ spot, onBack, onBook, units = "km", defaultHours = 2, is
 
   return (
     <div className="ps-screen-h" data-testid={TID.spotDetail} {...record(RECORD_ATTR.spot, spot.id)} style={{ display: "flex", flexDirection: "column", background: COLORS.white }}>
-      <div style={{ position: "relative", height: 220, flexShrink: 0, background: COLORS.g200 }}>
-        <img src={spot.photo} onError={onPhotoError} alt={`${spot.type} parking at ${spot.name}`} style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
+      {/* Hovering grows the photo area; the
+          details below are a flex sibling, so they shift with it. */}
+      <div
+        onMouseEnter={() => setPhotoOpen(true)}
+        onMouseLeave={() => setPhotoOpen(false)}
+        data-testid="spot-photo-area"
+        style={{ position: "relative", height: photoOpen ? Math.min(520, Math.round(window.innerHeight * 0.62)) : 220, flexShrink: 0, background: COLORS.g200, overflow: "hidden", transition: "height 0.25s ease" }}
+      >
+        {/* Blurred copy of the current photo fills any bars left around the
+            full image, so a wide screen is not a thin strip of grey. */}
+        {photoOpen && (
+          <div aria-hidden="true" style={{ position: "absolute", inset: -20, backgroundImage: `url("${photos[photoIdx]}")`, backgroundSize: "cover", backgroundPosition: "center", filter: "blur(22px)", opacity: 0.7 }} />
+        )}
+        <div style={{ position: "relative", display: "flex", height: "100%", width: "100%", transform: `translateX(-${photoIdx * 100}%)`, transition: "transform 0.3s ease" }}>
+          {photos.map((src, i) => (
+            <img
+              key={src + i}
+              src={src}
+              onError={onPhotoError}
+              alt={`${spot.type} parking at ${spot.name}${photos.length > 1 ? ` (photo ${i + 1} of ${photos.length})` : ""}`}
+              style={{ flex: "0 0 100%", width: "100%", height: "100%", objectFit: photoOpen ? "contain" : "cover", display: "block" }}
+            />
+          ))}
+        </div>
+        {photos.length > 1 && (
+          <>
+            {[["prev", -1, "left", "‹"], ["next", 1, "right", "›"]].map(([k, d, side, glyph]) => (
+              <button
+                key={k}
+                onClick={(e) => { e.stopPropagation(); goPhoto(d); }}
+                aria-label={d < 0 ? "Previous photo" : "Next photo"}
+                style={{ position: "absolute", top: "50%", [side]: 10, transform: "translateY(-50%)", width: 36, height: 36, borderRadius: "50%", background: "rgba(13,27,42,0.55)", color: "white", border: "none", cursor: "pointer", fontSize: 22, lineHeight: 1, display: "flex", alignItems: "center", justifyContent: "center" }}
+              >
+                {glyph}
+              </button>
+            ))}
+            <div style={{ position: "absolute", bottom: 12, right: 16, display: "flex", gap: 6 }}>
+              {photos.map((_, i) => (
+                <button
+                  key={i}
+                  onClick={(e) => { e.stopPropagation(); setPhotoIdx(i); }}
+                  aria-label={`Show photo ${i + 1}`}
+                  style={{ width: 8, height: 8, padding: 0, borderRadius: "50%", border: "none", cursor: "pointer", background: i === photoIdx ? "white" : "rgba(255,255,255,0.5)" }}
+                />
+              ))}
+            </div>
+          </>
+        )}
         {/* Solid white pill rather than a translucent circle: a low-contrast
             glyph over an arbitrary photo was easy to miss entirely. */}
         <button
@@ -1477,8 +1528,14 @@ const shrinkImage = (file, maxEdge = 1280, quality = 0.82) =>
     reader.readAsDataURL(file);
   });
 
-// Photo chooser: capture with the camera, pick a file, reuse an earlier
-// upload, or fall back to one of the bundled illustrations.
+// Photo chooser: capture with the camera, pick one or more files, reuse an
+// earlier upload, or fall back to one of the bundled illustrations.
+const MAX_SPOT_PHOTOS = 6;
+
+// `value` is the list of chosen paths; the first is the cover photo shown in
+// lists. `onChange` takes a new list OR an updater (prev => next): uploads
+// finish at different times, so each one must build on the latest selection
+// rather than the one captured when its file was picked.
 const SpotPhotoPicker = ({ token, value, onChange }) => {
   const [mine, setMine] = useState([]);
   const [stock, setStock] = useState([]);
@@ -1486,6 +1543,33 @@ const SpotPhotoPicker = ({ token, value, onChange }) => {
   const [err, setErr] = useState("");
   const cameraRef = useRef(null);
   const fileRef = useRef(null);
+  // Until the owner picks something themselves, the preselected illustration
+  // is only a placeholder and the first real upload replaces it.
+  const touched = useRef(false);
+
+  const selected = (p) => value.includes(p);
+  const toggle = (p) => {
+    touched.current = true;
+    setErr("");
+    if (selected(p)) {
+      onChange(prev => (prev.length > 1 ? prev.filter(x => x !== p) : prev));
+    } else if (value.length >= MAX_SPOT_PHOTOS) {
+      setErr(`You can add up to ${MAX_SPOT_PHOTOS} photos.`);
+    } else {
+      onChange(prev => (prev.includes(p) || prev.length >= MAX_SPOT_PHOTOS ? prev : [...prev, p]));
+    }
+  };
+
+  // A numbered badge on chosen thumbnails: the number is the display order,
+  // and 1 is the cover. A border alone was too easy to miss.
+  const orderBadge = (p) => {
+    const i = value.indexOf(p);
+    return i < 0 ? null : (
+      <span style={{ position: "absolute", top: 3, left: 3, minWidth: 18, height: 18, borderRadius: 9, background: COLORS.mint, color: COLORS.navy, fontSize: 11, fontWeight: 700, lineHeight: "18px", textAlign: "center", padding: "0 4px" }}>
+        {i + 1}
+      </span>
+    );
+  };
 
   const load = useCallback(() => {
     api.getSpotPhotos(token)
@@ -1495,22 +1579,38 @@ const SpotPhotoPicker = ({ token, value, onChange }) => {
 
   useEffect(load, [load]);
 
-  const handleFile = async (file) => {
-    if (!file) return;
+  const addUploaded = (path) =>
+    onChange(prev => {
+      if (prev.includes(path)) return prev;
+      const onlyPlaceholder = !touched.current && prev.length > 0 && prev.every(x => stock.includes(x));
+      if (onlyPlaceholder) return [path];
+      return prev.length >= MAX_SPOT_PHOTOS ? prev : [...prev, path];
+    });
+
+  // Several files can be chosen at once; they upload one after another.
+  const handleFiles = async (fileList) => {
+    const files = Array.from(fileList ?? []);
+    if (files.length === 0) return;
     setErr("");
     setBusy(true);
+    const problems = [];
     try {
-      const dataUrl = await shrinkImage(file);
-      const d = await api.uploadSpotPhoto(token, dataUrl, file.name?.slice(0, 60) ?? "");
-      setMine(prev => [d.photo, ...prev]);
-      onChange(d.photo.path);
-    } catch (e) {
-      setErr(e.message);
+      for (const file of files) {
+        try {
+          const dataUrl = await shrinkImage(file);
+          const d = await api.uploadSpotPhoto(token, dataUrl, file.name?.slice(0, 60) ?? "");
+          setMine(prev => [d.photo, ...prev]);
+          addUploaded(d.photo.path);
+        } catch (e) {
+          problems.push(`${file.name}: ${e.message}`);
+        }
+      }
     } finally {
       setBusy(false);
       if (cameraRef.current) cameraRef.current.value = "";
       if (fileRef.current) fileRef.current.value = "";
     }
+    if (problems.length) setErr(problems.join(" "));
   };
 
   const removeMine = async (photo) => {
@@ -1518,7 +1618,11 @@ const SpotPhotoPicker = ({ token, value, onChange }) => {
     try {
       await api.deleteSpotPhoto(token, photo.id);
       setMine(prev => prev.filter(p => p.id !== photo.id));
-      if (value === photo.path) onChange(stock[0] ?? "");
+      onChange(prev => {
+        if (!prev.includes(photo.path)) return prev;
+        const rest = prev.filter(x => x !== photo.path);
+        return rest.length ? rest : stock.slice(0, 1);
+      });
     } catch (e) {
       setErr(e.message);
     }
@@ -1533,7 +1637,8 @@ const SpotPhotoPicker = ({ token, value, onChange }) => {
   return (
     <div style={{ marginBottom: 16 }}>
       <span style={{ fontSize: 13, fontWeight: 600, color: COLORS.g700, display: "block", marginBottom: 6 }}>
-        Photo of the space
+        Photos of the space
+        <span style={{ fontWeight: 400, color: COLORS.textTertiary }}> ({value.length}/{MAX_SPOT_PHOTOS}, first is the cover)</span>
       </span>
       {err && <Notice>{err}</Notice>}
 
@@ -1541,11 +1646,11 @@ const SpotPhotoPicker = ({ token, value, onChange }) => {
           both inputs fall back to a file chooser. */}
       <input
         ref={cameraRef} type="file" accept="image/*" capture="environment"
-        onChange={e => handleFile(e.target.files?.[0])} style={{ display: "none" }}
+        onChange={e => handleFiles(e.target.files)} style={{ display: "none" }}
       />
       <input
-        ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp"
-        onChange={e => handleFile(e.target.files?.[0])} style={{ display: "none" }}
+        ref={fileRef} type="file" multiple accept="image/jpeg,image/png,image/webp"
+        onChange={e => handleFiles(e.target.files)} style={{ display: "none" }}
       />
 
       <div style={{ display: "flex", gap: 8, marginBottom: 12, flexWrap: "wrap" }}>
@@ -1553,20 +1658,21 @@ const SpotPhotoPicker = ({ token, value, onChange }) => {
           <Icon name="photo" size={15} color="white" /> {busy ? "Uploading…" : "Take photo"}
         </Btn>
         <Btn size="sm" variant="outline" onClick={() => !busy && fileRef.current?.click()}>
-          Choose file
+          Choose files
         </Btn>
       </div>
 
       {mine.length > 0 && (
         <>
           <span style={{ fontSize: 11, fontWeight: 700, color: COLORS.textTertiary, display: "block", marginBottom: 6, letterSpacing: 0.3 }}>
-            YOUR PHOTOS — tap to reuse
+            YOUR PHOTOS
           </span>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 8, marginBottom: 14 }}>
             {mine.map(p => (
               <div key={p.id} style={{ position: "relative" }}>
-                <button onClick={() => onChange(p.path)} title={p.label || "Your photo"} style={{ ...tile(value === p.path), width: "100%" }}>
+                <button onClick={() => toggle(p.path)} aria-pressed={selected(p.path)} title={p.label || "Your photo"} style={{ ...tile(selected(p.path)), width: "100%" }}>
                   <img src={p.path} onError={onPhotoError} alt={p.label || "Uploaded parking photo"} style={{ width: "100%", height: 52, objectFit: "cover", display: "block" }} />
+                  {orderBadge(p.path)}
                 </button>
                 <button
                   onClick={() => removeMine(p)}
@@ -1596,14 +1702,15 @@ const SpotPhotoPicker = ({ token, value, onChange }) => {
           return (
             <button
               key={src}
-              onClick={() => onChange(src)}
+              onClick={() => toggle(src)}
               aria-label={`Use the ${label} illustration`}
-              aria-pressed={value === src}
+              aria-pressed={selected(src)}
               title={label}
               data-testid={TID.addSpotPhoto}
-              style={tile(value === src)}
+              style={tile(selected(src))}
             >
               <img src={src} alt="" style={{ width: "100%", height: 46, objectFit: "cover", display: "block" }} />
+              {orderBadge(src)}
             </button>
           );
         })}
@@ -1615,7 +1722,7 @@ const SpotPhotoPicker = ({ token, value, onChange }) => {
 const AddSpotSheet = ({ token, onClose, onCreated }) => {
   const [form, setForm] = useState({
     name: "", address: "", type: "Covered", vehicle: "Sedan/SUV",
-    price: "40", available: "Daily, 8 AM – 8 PM", photo: SPOT_PHOTOS[0].src,
+    price: "40", available: "Daily, 8 AM – 8 PM", photos: [SPOT_PHOTOS[0].src],
   });
   const [coords, setCoords] = useState(FALLBACK_CENTER);
   const [err, setErr] = useState("");
@@ -1629,6 +1736,7 @@ const AddSpotSheet = ({ token, onClose, onCreated }) => {
     try {
       const { spot } = await api.createSpot(token, {
         ...form,
+        photo: form.photos[0],
         price: Number(form.price),
         lat: coords.lat,
         lng: coords.lng,
@@ -1672,8 +1780,8 @@ const AddSpotSheet = ({ token, onClose, onCreated }) => {
 
       <SpotPhotoPicker
         token={token}
-        value={form.photo}
-        onChange={(photo) => setForm(f => ({ ...f, photo }))}
+        value={form.photos}
+        onChange={(next) => setForm(f => ({ ...f, photos: typeof next === "function" ? next(f.photos) : next }))}
       />
 
       <SpotLocationPicker
@@ -1799,6 +1907,30 @@ const OwnerDashboard = ({ user, token, onLogout }) => {
         )}
         {activeTab === "dashboard" && (
           <>
+            <div style={{ fontFamily: fontD, fontSize: 16, fontWeight: 600, color: COLORS.navy, marginBottom: 12 }}>Earnings overview</div>
+            <div style={{ background: COLORS.white, borderRadius: 14, border: `1px solid ${COLORS.g200}`, padding: 20, marginBottom: 24 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 16 }}>
+                <div>
+                  <div style={{ fontSize: 12, color: COLORS.textSecondary }}>Total, all time</div>
+                  <div style={{ fontFamily: fontD, fontSize: 28, fontWeight: 700, color: COLORS.navy }}>
+                    ₹{earnings ? earnings.revenue.toLocaleString("en-IN") : "—"}
+                  </div>
+                </div>
+                <Badge color="green">{earnings ? `${earnings.bookings} bookings` : "—"}</Badge>
+              </div>
+              <div style={{ fontSize: 11, color: COLORS.textTertiary, marginBottom: 10 }}>
+                Daily shape below is illustrative; the total above is real.
+              </div>
+              <div style={{ display: "flex", alignItems: "flex-end", gap: 4, height: 80 }}>
+                {[35, 45, 30, 60, 55, 70, 40, 65, 50, 75, 80, 45, 55, 60, 70, 50, 65, 80, 55, 40, 70, 85, 60, 45, 50, 75, 55, 65, 80, 70].map((h, i) => (
+                  <div key={i} style={{ flex: 1, height: `${h}%`, background: i < 7 ? COLORS.mint : COLORS.g200, borderRadius: 2, minWidth: 0 }} />
+                ))}
+              </div>
+              <div style={{ display: "flex", justifyContent: "space-between", marginTop: 6, fontSize: 10, color: COLORS.textTertiary }}>
+                <span>1 Sep</span><span>15 Sep</span><span>30 Sep</span>
+              </div>
+            </div>
+
             <div style={{ fontFamily: fontD, fontSize: 16, fontWeight: 600, color: COLORS.navy, marginBottom: 12 }}>
               Bookings on your spots {bookings.length > 0 && `(${bookings.length})`}
             </div>
@@ -1855,29 +1987,6 @@ const OwnerDashboard = ({ user, token, onLogout }) => {
               </div>
             )}
 
-            <div style={{ fontFamily: fontD, fontSize: 16, fontWeight: 600, color: COLORS.navy, margin: "24px 0 12px" }}>Earnings overview</div>
-            <div style={{ background: COLORS.white, borderRadius: 14, border: `1px solid ${COLORS.g200}`, padding: 20 }}>
-              <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 16 }}>
-                <div>
-                  <div style={{ fontSize: 12, color: COLORS.textSecondary }}>Total, all time</div>
-                  <div style={{ fontFamily: fontD, fontSize: 28, fontWeight: 700, color: COLORS.navy }}>
-                    ₹{earnings ? earnings.revenue.toLocaleString("en-IN") : "—"}
-                  </div>
-                </div>
-                <Badge color="green">{earnings ? `${earnings.bookings} bookings` : "—"}</Badge>
-              </div>
-              <div style={{ fontSize: 11, color: COLORS.textTertiary, marginBottom: 10 }}>
-                Daily shape below is illustrative; the total above is real.
-              </div>
-              <div style={{ display: "flex", alignItems: "flex-end", gap: 4, height: 80 }}>
-                {[35, 45, 30, 60, 55, 70, 40, 65, 50, 75, 80, 45, 55, 60, 70, 50, 65, 80, 55, 40, 70, 85, 60, 45, 50, 75, 55, 65, 80, 70].map((h, i) => (
-                  <div key={i} style={{ flex: 1, height: `${h}%`, background: i < 7 ? COLORS.mint : COLORS.g200, borderRadius: 2, minWidth: 0 }} />
-                ))}
-              </div>
-              <div style={{ display: "flex", justifyContent: "space-between", marginTop: 6, fontSize: 10, color: COLORS.textTertiary }}>
-                <span>1 Sep</span><span>15 Sep</span><span>30 Sep</span>
-              </div>
-            </div>
           </>
         )}
 
@@ -1896,7 +2005,14 @@ const OwnerDashboard = ({ user, token, onLogout }) => {
             )}
             {myListings.map(s => (
               <div key={s.id} data-testid={TID.ownerListingRow} {...record(RECORD_ATTR.spot, s.id)} style={{ display: "flex", gap: 12, padding: 16, borderRadius: 14, border: `1px solid ${COLORS.g200}`, background: COLORS.white, marginBottom: 12 }}>
-                <img src={s.photo} onError={onPhotoError} alt={`${s.type} parking at ${s.name}`} loading="lazy" style={{ width: 80, height: 64, borderRadius: 10, objectFit: "cover", flexShrink: 0, background: COLORS.g100 }} />
+                <div style={{ position: "relative", width: 80, height: 64, flexShrink: 0 }}>
+                  <img src={s.photo} onError={onPhotoError} alt={`${s.type} parking at ${s.name}`} loading="lazy" style={{ width: 80, height: 64, borderRadius: 10, objectFit: "cover", display: "block", background: COLORS.g100 }} />
+                  {s.photos?.length > 1 && (
+                    <span data-testid="listing-photo-count" title={`${s.photos.length} photos`} style={{ position: "absolute", right: 4, bottom: 4, background: "rgba(13,27,42,0.75)", color: "white", fontSize: 11, fontWeight: 700, padding: "1px 6px", borderRadius: 99 }}>
+                      +{s.photos.length - 1}
+                    </span>
+                  )}
+                </div>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 4 }}>
                     <span style={{ fontSize: 15, fontWeight: 600, color: COLORS.navy }}>{s.name}</span>

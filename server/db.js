@@ -230,6 +230,10 @@ await execScript(`
   CREATE UNIQUE INDEX IF NOT EXISTS spots_name_address_live_idx
     ON spots (name, address) WHERE archived_at IS NULL;
 
+  -- Every photo of a listing, as a JSON array of paths. The photo column
+  -- stays the cover (first entry) so older readers keep working.
+  ALTER TABLE spots ADD COLUMN IF NOT EXISTS photos TEXT NOT NULL DEFAULT '[]';
+
   ALTER TABLE spot_photos ADD COLUMN IF NOT EXISTS data BYTEA;
   ALTER TABLE spot_photos ADD COLUMN IF NOT EXISTS mime TEXT NOT NULL DEFAULT 'image/jpeg';
 `);
@@ -401,7 +405,25 @@ export const distanceMeters = (a, b) => {
   return Math.round(2 * R_EARTH_M * Math.asin(Math.sqrt(h)));
 };
 
-const rowToSpot = (r) => ({ ...r, verified: Boolean(r.verified), archived: Boolean(r.archived_at) });
+// `photos` is stored as JSON text; older rows have '[]', so fall back to the
+// single cover photo and the client can always rely on a non-empty array.
+const parsePhotos = (r) => {
+  let list = [];
+  try { list = JSON.parse(r.photos ?? "[]"); } catch { /* treat as empty */ }
+  list = Array.isArray(list) ? list.filter((p) => typeof p === "string" && p) : [];
+  return list.length ? list : [r.photo];
+};
+
+const rowToSpot = (r) => ({
+  ...r,
+  photos: parsePhotos(r),
+  verified: Boolean(r.verified),
+  archived: Boolean(r.archived_at),
+});
+
+/** True when any live or archived listing still uses this uploaded path. */
+export const isPhotoInUse = async (path) =>
+  Boolean(await one("SELECT 1 AS x FROM spots WHERE photo = $1 OR photos LIKE $2 LIMIT 1", [path, `%${JSON.stringify(path)}%`]));
 
 // The test suites register throwaway accounts and then book the seeded
 // listings, so they run with this on. It is off by default, which is what
@@ -451,12 +473,13 @@ export const findSpot = async (id) => {
 export const createSpot = async (s) => {
   const row = await one(
     `INSERT INTO spots (name, address, type, vehicle, price, rating, reviews,
-                        verified, lat, lng, photo, owner, available, since, created_by, is_demo)
-     VALUES ($1, $2, $3, $4, $5, 0, 0, 0, $6, $7, $8, $9, $10, $11, $12,
+                        verified, lat, lng, photo, photos, owner, available, since, created_by, is_demo)
+     VALUES ($1, $2, $3, $4, $5, 0, 0, 0, $6, $7, $8, $13, $9, $10, $11, $12,
              COALESCE((SELECT is_demo FROM users WHERE id = $12), false))
      RETURNING id`,
     [s.name, s.address, s.type, s.vehicle, s.price, s.lat, s.lng, s.photo,
-      s.owner, s.available, new Date().getFullYear(), s.createdBy],
+      s.owner, s.available, new Date().getFullYear(), s.createdBy,
+      JSON.stringify(s.photos?.length ? s.photos : [s.photo])],
   );
   return findSpot(row.id);
 };
