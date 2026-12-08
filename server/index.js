@@ -612,6 +612,7 @@ app.get("/api/spots", handler(async (req, res) => {
 }));
 
 const SPOT_TYPES = ["Covered", "Open"];
+const MAX_SPOT_PHOTOS = 6;
 const SPOT_PHOTOS = [
   "/spots/covered-garage.svg",
   "/spots/open-driveway.svg",
@@ -621,6 +622,12 @@ const SPOT_PHOTOS = [
 
 app.post("/api/spots", requireRole("owner", "admin"), handler(async (req, res) => {
   const { name, address, type, vehicle, price, lat, lng, photo, available } = req.body ?? {};
+  // `photos` is the full gallery; `photo` alone (older clients) means one.
+  const rawPhotos = Array.isArray(req.body?.photos) ? req.body.photos : photo ? [photo] : [];
+  const photos = [...new Set(rawPhotos.filter((p) => typeof p === "string" && p))];
+  if (photos.length > MAX_SPOT_PHOTOS) {
+    return res.status(400).json({ error: `A listing can have at most ${MAX_SPOT_PHOTOS} photos.` });
+  }
 
   if (!name || !address || !vehicle || !available) {
     return res.status(400).json({ error: "Name, address, vehicle and availability are required." });
@@ -639,14 +646,18 @@ app.post("/api/spots", requireRole("owner", "admin"), handler(async (req, res) =
   // Either one of the bundled illustrations, or a photo this owner has
   // uploaded. Checking ownership stops one owner referencing another's
   // upload by guessing a path.
-  if (photo && !SPOT_PHOTOS.includes(photo) && !(await db.findSpotPhoto(req.user.id, photo))) {
-    return res.status(400).json({ error: "Unknown photo." });
+  for (const ph of photos) {
+    if (!SPOT_PHOTOS.includes(ph) && !(await db.findSpotPhoto(req.user.id, ph))) {
+      return res.status(400).json({ error: "Unknown photo." });
+    }
   }
+  if (photos.length === 0) photos.push(SPOT_PHOTOS[0]);
 
   try {
     const spot = (await db.createSpot({
       name, address, type, vehicle, price: p, lat: la, lng: ln,
-      photo: photo || SPOT_PHOTOS[0],
+      photo: photos[0],
+      photos,
       owner: req.user.name,
       available,
       createdBy: req.user.id,
@@ -1096,7 +1107,7 @@ app.delete("/api/spot-photos/:id", requireRole("owner", "admin"), handler(async 
   if (!row) return res.status(404).json({ error: "Photo not found." });
 
   // Only unlink once no listing still points at it.
-  const stillUsed = (await db.listSpots()).some((s) => s.photo === row.path);
+  const stillUsed = await db.isPhotoInUse(row.path);
   if (!stillUsed) {
     try { unlinkSync(join(UPLOAD_DIR, row.path.replace("/uploads/", ""))); } catch { /* already gone */ }
   }

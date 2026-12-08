@@ -69,7 +69,10 @@ export interface Spot {
   verified: boolean;
   lat: number;
   lng: number;
+  /** Cover photo; always equal to photos[0]. */
   photo: string;
+  /** Every photo of the listing, never empty. */
+  photos: string[];
   owner: string;
   available: string;
   since: number;
