@@ -35,6 +35,7 @@
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.5.17",
+    "@neondatabase/neon-js": "^0.9.0-beta",
     "express": "^5.2.1",
     "leaflet": "^1.9.4",
     "pg": "^8.23.1",
