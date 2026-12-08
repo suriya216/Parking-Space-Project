@@ -2177,11 +2177,16 @@ const DriverHome = ({ user, token, onLogout, onSession }) => {
 
   const trackRemovedSpots = useCallback((list) => {
     const seen = new Set(prefsLib.loadSeenRemoved(userId));
-    const fresh = list.filter(b => b.status === "cancelled" && b.spot?.archived && !seen.has(b.id));
+    // Cancelled: removed before the owner confirmed arrival or cash.
+    // Active: the owner had already confirmed, so the stay continues but the
+    // spot takes no further bookings.
+    const fresh = list.filter(b => (b.status === "cancelled" || b.status === "active") && b.spot?.archived && !seen.has(b.id));
     if (fresh.length) {
       setRemovedNotices(prev => [
         ...prev,
-        ...fresh.filter(b => !prev.some(n => n.id === b.id)).map(b => ({ id: b.id, ref: b.ref, name: b.spot.name })),
+        ...fresh.filter(b => !prev.some(n => n.id === b.id)).map(b => ({
+          id: b.id, ref: b.ref, name: b.spot.name, owner: b.spot.owner || "the owner", cancelled: b.status === "cancelled",
+        })),
       ]);
       reloadSpotsRef.current?.();
     }
@@ -2447,14 +2452,20 @@ const DriverHome = ({ user, token, onLogout, onSession }) => {
           display: "flex", alignItems: "flex-start", gap: 10, boxShadow: "0 2px 10px rgba(0,0,0,0.25)",
         }}>
           <div style={{ flex: 1 }}>
-            <strong>
-              {removedNotices.length === 1
-                ? `"${removedNotices[0].name}" was removed by its owner.`
-                : `${removedNotices.length} spots you booked were removed.`}
-            </strong>
-            <div style={{ opacity: 0.85, marginTop: 2 }}>
-              Your booking {removedNotices.map(n => `#${n.ref}`).join(", ")} has been cancelled. Please book another spot.
-            </div>
+            {removedNotices.map(n => (
+              <div key={n.id} style={{ marginBottom: 6 }}>
+                <strong>
+                  {n.cancelled
+                    ? `"${n.name}" is no longer available. It was removed by ${n.owner}.`
+                    : `"${n.name}" has been removed by ${n.owner}.`}
+                </strong>
+                <div style={{ opacity: 0.85, marginTop: 2 }}>
+                  {n.cancelled
+                    ? `Sorry for the inconvenience — booking #${n.ref} has been cancelled. Please look for another spot.`
+                    : `Booking #${n.ref} is unaffected, but this spot can no longer be booked in future.`}
+                </div>
+              </div>
+            ))}
           </div>
           <button onClick={dismissRemoved} aria-label="Dismiss" data-testid={TID.spotRemovedDismiss}
             style={{ background: "rgba(255,255,255,0.15)", border: "none", color: "white", borderRadius: 8, padding: "6px 10px", cursor: "pointer" }}>
